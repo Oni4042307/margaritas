@@ -57,7 +57,7 @@ const CONFIG = {
   gyps: 18,            // gypsophila (baby's breath) sprays
   leaves: 12,
   colors: {
-    lilac: '#d0a3e0', lilacDeep: '#b48ad0', white: '#ffffff', disc: '#e0c838', discLilac: '#bfc64a',
+    lilac: '#d0a3e0', lilacDeep: '#b48ad0', white: '#ffffff', disc: '#f2cf2a', discLilac: '#d6cf48',
     stem: '#1a7a2a', edge: '#3dff6a', leaf: '#2e7a3c', gyps: '#ffffff', gypsStem: '#9fc39a',
     wrapLilac: '#c7a2e0', wrapGray: '#d9d8df', wrapLight: '#ecebf1', wrapBorder: '#b59a74',
     ribbon: '#f5f4f7', sheer: '#a98bdc',
@@ -210,8 +210,8 @@ const heads = kinds.map((kind, i) => {
 });
 const ROWS = { // [count, length ÷ head radius, tilt rad]
   pompon: { rows: [[16, 1, .1], [15, .9, .42], [13, .78, .74], [11, .64, 1.02], [8, .48, 1.27], [5, .32, 1.47]], wid: .05, sy: 1, r0: .01, disc: 0 },
-  lilac: { rows: [[22, 1, .08], [18, .86, .32], [12, .62, .62]], wid: .048, sy: .8, r0: .045, disc: .05 },
-  white: { rows: [[20, 1, .05], [14, .84, .2]], wid: .058, sy: .3, r0: .05, disc: .062 },
+  lilac: { rows: [[22, 1, .08], [18, .86, .32], [12, .62, .62]], wid: .048, sy: .8, r0: .045, disc: .06 },
+  white: { rows: [[20, 1, .05], [14, .84, .2]], wid: .058, sy: .3, r0: .05, disc: .082 },
 };
 
 // gypsophila sprays: fine stems (lines) + florets (points)
@@ -311,11 +311,23 @@ function instanced(g, mat, mats, cols) {
 const petalSolid = add(instanced(petalGeo, lit(solid({ vertexColors: true, roughness: .6 }), true, '#ffe6ff', .5), PM, PC));
 const petalWire = add(instanced(petalGeo, wireMat('#f4ecff', 1.1), PM, PC), 2);
 
-const discGeo = new THREE.SphereGeometry(1, 14, 5, 0, TAU, 0, Math.PI / 2).scale(1, .4, 1);
-{ const p = discGeo.attributes.position, c = [], g = new THREE.Color(); for (let i = 0; i < p.count; i++) { g.setRGB(.55, .8, .32).lerp(new THREE.Color(1, 1, 1), 1 - Math.pow(p.getY(i) / .4, 3)); c.push(g.r, g.g, g.b); } discGeo.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); }
+const discGeo = new THREE.SphereGeometry(1, 28, 8, 0, TAU, 0, Math.PI / 2).scale(1, .5, 1);
+{ const p = discGeo.attributes.position, uv = discGeo.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) * .5 + .5, p.getZ(i) * .5 + .5); }
+// textura de flósculos: espiral filotáctica de puntitos (como el botón real de la margarita)
+const discTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = '#8a8270'; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 260; i++) {
+    const k = i / 260, r = 62 * Math.sqrt(k), a = i * 2.39996;
+    g.fillStyle = k < .35 ? '#e9f0c0' : '#ffffff';
+    g.beginPath(); g.arc(64 + r * Math.cos(a), 64 + r * Math.sin(a), 2.1 + 1.2 * k, 0, TAU); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+{ const p = discGeo.attributes.position, c = [], g = new THREE.Color(); for (let i = 0; i < p.count; i++) { g.setRGB(.62, .82, .3).lerp(new THREE.Color(1, 1, 1), 1 - Math.pow(p.getY(i) / .5, 2)); c.push(g.r, g.g, g.b); } discGeo.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); }
 const dh = heads.filter(h => ROWS[h.kind].disc);
 zeroO(discGeo); instK(discGeo, dh.map(h => h.fk * .7 + rr(0, .1)));
-const discs = add(instanced(discGeo, lit(solid({ vertexColors: true, roughness: .9 }), true), dh.map(h => { const r = ROWS[h.kind].disc; return new THREE.Matrix4().compose(h.pos.clone().addScaledVector(h.n, .005), h.q, V(r, r, r)); }),
+const discs = add(instanced(discGeo, lit(solid({ vertexColors: true, roughness: .75, map: discTex, emissive: '#5a4708', emissiveIntensity: .5 }), true), dh.map(h => { const r = ROWS[h.kind].disc; return new THREE.Matrix4().compose(h.pos.clone().addScaledVector(h.n, .005), h.q, V(r, r, r)); }),
   dh.map(h => new THREE.Color(h.kind === 'white' ? CONFIG.colors.disc : CONFIG.colors.discLilac))));
 
 const budGeo = new THREE.LatheGeometry([[0, 0], [.55, .25], [.7, .6], [.55, 1], [.25, 1.35], [0, 1.55]].map(([x, y]) => new THREE.Vector2(x, y)), 8);
@@ -405,8 +417,8 @@ function update(t) {
   set(stemTube, p(3), 1 - p(15));   // al compilar, los tallos quedan ocultos dentro del ramo (como en la foto)
   set(stemEdge, p(3), (1 - .5 * p(12)) * (1 - p(14)));
   set(nodes, p(4), 1 - p(10));
-  set(leafLine, p(5), 1 - .6 * p(8));
-  set(leafWire, p(6), .7 * (1 - .8 * p(8)));
+  set(leafLine, p(5), (1 - .6 * p(8)) * (1 - p(15)));
+  set(leafWire, p(6), .7 * (1 - .8 * p(8)) * (1 - p(15)));
   set(leafSolid, p(7), 1 - p(15));
   set(buds, p(8), .8 * (1 - p(12)));
   set(petalWire, p(9), .5 * (1 - .65 * p(12)) * (1 - p(15)));
