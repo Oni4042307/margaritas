@@ -1,3 +1,476 @@
 <!DOCTYPE html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>tulipanes</title></head>
-<body style="margin:0;background:#000;color:#555;font:12px monospace;display:grid;place-items:center;height:100vh">compiling…</body></html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Margaritas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;-webkit-tap-highlight-color:transparent}
+canvas{display:block;touch-action:none}
+#again{position:fixed;top:70px;left:24px;z-index:2;padding:8px 14px;background:none;border:1px solid #ffffff55;color:#fff;
+  font:10px 'JetBrains Mono',ui-monospace,monospace;letter-spacing:.2em;text-transform:uppercase;cursor:pointer;
+  opacity:0;pointer-events:none;transition:opacity .8s}
+#again.on{opacity:1;pointer-events:auto}
+#hud{position:fixed;inset:0;pointer-events:none;font-family:'JetBrains Mono',ui-monospace,monospace;color:#fff}
+.tl{position:absolute;top:24px;left:24px;right:24px}
+.bl{position:absolute;bottom:24px;left:24px;right:24px}
+.h{font-size:11px;letter-spacing:.2em;white-space:nowrap}
+.s{font-size:9px;color:#777;letter-spacing:.06em;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st{position:relative;height:30px}
+.lab{position:absolute;left:0;right:0;bottom:0;opacity:0;transition:opacity .8s ease}
+.lab.on{opacity:1}
+.lab .h{font-size:10px;letter-spacing:.12em}
+.bar{height:1px;background:#2a2a2a;margin-top:12px}
+.bar i{display:block;height:100%;width:0;background:#fff}
+</style>
+</head>
+<body>
+<button id="again">Reiniciar</button>
+<div id="hud">
+  <div class="tl"><div class="h" id="nm"></div><div class="s" id="sb"></div></div>
+  <div class="bl">
+    <div class="st"><div class="lab"><div class="h"></div><div class="s"></div></div><div class="lab"><div class="h"></div><div class="s"></div></div></div>
+    <div class="bar"><i id="pb"></i></div>
+  </div>
+</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// Bouquet of lilac spray chrysanthemums, white daisies and gypsophila in a zigzag paper wrap.
+const CONFIG = {
+  name: 'CHRYSANTHEMUM × MORIFOLIUM',
+  sub: 'Ramat. · ASTERACEAE · SPECIMEN 01',
+  duration: 30,        // seconds for the whole compile (15 overlapping stages)
+  overlap: 1.8,        // stage length ÷ stage spacing (>1 = stages overlap)
+  seed: 11,
+  lilac: 31,           // lilac spray chrysanthemums (≈50/50 con las blancas)
+  pompon: .6,          // share of lilac heads that are pompon (rest are daisy-type with a center)
+  white: 27,           // white daisies
+  gyps: 18,            // gypsophila (baby's breath) sprays
+  leaves: 12,
+  colors: {
+    lilac: '#d0a3e0', lilacDeep: '#b48ad0', white: '#ffffff', disc: '#e0c838', discLilac: '#bfc64a',
+    stem: '#1a7a2a', edge: '#3dff6a', leaf: '#2e7a3c', gyps: '#ffffff', gypsStem: '#9fc39a',
+    wrapLilac: '#c7a2e0', wrapGray: '#d9d8df', wrapLight: '#ecebf1', wrapBorder: '#b59a74',
+    ribbon: '#f5f4f7', sheer: '#a98bdc',
+  },
+  stages: [
+    ['ROOT SEED', 'particle field converging on origin'],
+    ['VASCULAR BUNDLE', 'peduncle traces · xylem / phloem'],
+    ['STEM ELONGATION', 'internode extrusion · cortex mesh'],
+    ['NODE MAPPING', 'axillary nodes · capitulum anchors'],
+    ['LEAF PRIMORDIA', 'pinnatifid outlines · lobed margins'],
+    ['FOLIAGE MESH', 'lamina unfurl · reticulate venation'],
+    ['CHLOROPHYLL PASS', 'chlorophyll a / b fill'],
+    ['BUD FORMATION', 'involucral bracts · closed capitula'],
+    ['BLOOM BLUEPRINT', 'ray ligule lattices · quilled & daisy forms'],
+    ['REPRODUCTIVE ORGANS', 'disc florets · phyllotaxis 137.5°'],
+    ['PETAL POINT CLOUD', 'ligule sampling · gypsophila sprays'],
+    ['SURFACE PASS: BASE COLOR', 'albedo sweep · lilac & white rays'],
+    ['PIGMENT & TEXTURE', 'anthocyanin gradient · carotenoid discs'],
+    ['ASSEMBLY: WRAP & RIBBON', 'zigzag paper collar · satin bow'],
+    ['COMPILED', 'margaritas · bouquet stable'],
+  ],
+};
+
+// ---------- utils
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const UP = V(0, 1, 0), ZA = V(0, 0, 1), TAU = Math.PI * 2;
+let seed = CONFIG.seed;
+const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const rr = (a, b) => a + (b - a) * rnd();
+const clamp = x => Math.min(1, Math.max(0, x));
+const sub = (x, a, b) => clamp((x - a) / (b - a));
+const eio = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const col = (hex, k = 1) => new THREE.Color(hex).multiplyScalar(k);
+
+// geometry accumulators: p position, c color, k reveal key (0..1), o grow origin, i index
+const mk = () => ({ p: [], c: [], k: [], o: [], i: [] });
+function surf(A, na, nb, fn, kf, cf, o = V()) {
+  const base = A.p.length / 3, v = V(), c = new THREE.Color(cf);
+  for (let j = 0; j <= nb; j++) for (let i = 0; i <= na; i++) {
+    fn(i / na, j / nb, v);
+    A.p.push(v.x, v.y, v.z); A.k.push(kf(i / na, j / nb)); A.o.push(o.x, o.y, o.z); A.c.push(c.r, c.g, c.b);
+  }
+  for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) {
+    const q = base + j * (na + 1) + i;
+    A.i.push(q, q + 1, q + na + 1, q + 1, q + na + 2, q + na + 1);
+  }
+}
+const line = (A, p, q, kp, kq) => { A.p.push(p.x, p.y, p.z, q.x, q.y, q.z); A.k.push(kp, kq); };
+function poly(A, n, fn, kf) { const p = V(), q = V(); for (let j = 0; j < n; j++) { fn(j / n, p); fn((j + 1) / n, q); line(A, p, q, kf(j / n), kf((j + 1) / n)); } }
+function geo(A) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(A.p, 3));
+  g.setAttribute('aK', new THREE.Float32BufferAttribute(A.k, 1));
+  if (A.c.length) g.setAttribute(A.i.length ? 'color' : 'aC', new THREE.Float32BufferAttribute(A.c, 3));
+  if (A.i.length) { g.setAttribute('aO', new THREE.Float32BufferAttribute(A.o, 3)); g.setIndex(A.i); g.computeVertexNormals(); }
+  return g;
+}
+
+// ---------- materials: everything reveals by per-vertex/instance key aK against a stage uniform uP
+const SCALE = { value: 1 };
+function glow(hex, k, { points = false, size = .04, vcol = false } = {}) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uP: { value: 0 }, uOp: { value: 1 }, uColor: { value: col(hex, k) }, uSize: { value: size }, uScale: SCALE },
+    defines: Object.assign({}, points && { POINTS: 1 }, vcol && { VCOL: 1 }),
+    vertexShader: `attribute float aK; uniform float uP, uSize, uScale; varying float vA;
+      #ifdef VCOL
+      attribute vec3 aC; varying vec3 vC;
+      #endif
+      void main() {
+        vA = smoothstep(aK, aK + .15, uP * 1.15);
+        #ifdef VCOL
+        vC = aC;
+        #endif
+        vec4 mv = modelViewMatrix * vec4(position, 1.);
+        gl_Position = projectionMatrix * mv;
+        #ifdef POINTS
+        gl_PointSize = uSize * (.4 + .6 * vA) * projectionMatrix[1][1] * uScale / -mv.z;
+        #endif
+      }`,
+    fragmentShader: `uniform vec3 uColor; uniform float uOp; varying float vA;
+      #ifdef VCOL
+      varying vec3 vC;
+      #endif
+      void main() {
+        float a = vA * uOp;
+        #ifdef POINTS
+        a *= smoothstep(.5, .15, length(gl_PointCoord - .5));
+        #endif
+        vec3 c = uColor;
+        #ifdef VCOL
+        c *= vC;
+        #endif
+        gl_FragColor = vec4(c * a, 1.);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+}
+// patch a built-in material: grow = scale from aO (instanced: from local origin), else sweep with a glowing front
+function lit(mat, grow = false, glowHex = '#000000', gk = 1) {
+  const u = mat.userData.u = { uP: { value: 0 }, uOp: { value: 1 }, uPig: { value: 1 }, uGlow: { value: col(glowHex, gk) } };
+  mat.onBeforeCompile = s => {
+    Object.assign(s.uniforms, u);
+    s.vertexShader = 'attribute float aK; attribute vec3 aO; uniform float uP; varying float vE;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vE = smoothstep(aK, aK + .15, uP * 1.15);
+      ${grow ? 'transformed = aO + (transformed - aO) * vE * vE * (3. - 2. * vE);' : ''}`);
+    s.fragmentShader = 'uniform float uOp, uPig; uniform vec3 uGlow; varying float vE;\n' + s.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      ${grow ? '' : 'if (vE < .01) discard;'}
+      diffuseColor.rgb = mix(vec3(.8, .78, .84), diffuseColor.rgb, uPig);
+      diffuseColor.a *= vE * uOp;`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uGlow * (1. - vE);');
+  };
+  mat.customProgramCacheKey = () => grow ? 'grow' : 'sweep';
+  return mat;
+}
+const wireMat = (hex, k) => lit(new THREE.MeshBasicMaterial({ wireframe: true, color: col(hex, k), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), true);
+const solid = (o = {}) => new THREE.MeshStandardMaterial(Object.assign({ side: THREE.DoubleSide, roughness: .7, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }, o));
+
+// ---------- renderer / post
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.NeutralToneMapping;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0);
+const camera = new THREE.PerspectiveCamera(30, 1, .1, 100);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x2a2433, 1.0));
+const key = new THREE.DirectionalLight(0xffffff, 1.9); key.position.set(2.5, 6, 6); scene.add(key);
+const rim = new THREE.DirectionalLight(0xd8c0ff, 1.2); rim.position.set(-4, 3, -5); scene.add(rim);
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .4, .35, 1.0);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const root = new THREE.Group(); scene.add(root);
+const add = (o, ro = 0) => { o.renderOrder = ro; root.add(o); return o; };
+
+// ---------- capitula on an ellipsoidal dome
+const C = V(0, 2.2, 0), RX = 1.3, RY = .85, CPMIN = Math.cos(1.33);
+function dome(cp, th) {
+  const s = Math.sqrt(1 - cp * cp);
+  return [V(RX * s * Math.cos(th), RY * cp, RX * s * Math.sin(th)).add(C), V(s * Math.cos(th) / RX, cp / RY, s * Math.sin(th) / RX).normalize()];
+}
+const nH = CONFIG.lilac + CONFIG.white, nPom = Math.round(CONFIG.lilac * CONFIG.pompon);
+const kinds = [...Array(nH)].map((_, i) => i < CONFIG.white ? 'white' : i < CONFIG.white + nPom ? 'pompon' : 'lilac');
+for (let i = nH - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
+const heads = kinds.map((kind, i) => {
+  const cp = 1 - (1 - CPMIN) * (i + .5) / nH, [p, n] = dome(cp, i * 2.39996 + rr(-.2, .2));
+  n.add(V(rr(-.12, .12), 0, rr(-.12, .12))).normalize();
+  const white = kind === 'white';
+  return { kind, n, pos: p.addScaledVector(n, white ? .1 : 0), r: white ? rr(.19, .23) : rr(.21, .26), fk: (1 - cp) / (1 - CPMIN), q: new THREE.Quaternion().setFromUnitVectors(UP, n) };
+});
+const ROWS = { // [count, length ÷ head radius, tilt rad]
+  pompon: { rows: [[16, 1, .1], [15, .9, .42], [13, .78, .74], [11, .64, 1.02], [8, .48, 1.27], [5, .32, 1.47]], wid: .05, sy: 1, r0: .01, disc: 0 },
+  lilac: { rows: [[22, 1, .08], [18, .86, .32], [12, .62, .62]], wid: .048, sy: .8, r0: .045, disc: .05 },
+  white: { rows: [[20, 1, .05], [14, .84, .2]], wid: .058, sy: .3, r0: .05, disc: .062 },
+};
+
+// gypsophila sprays: fine stems (lines) + florets (points)
+const GL = mk(), GP = mk(), NODES = mk(), gypsBase = [];
+for (let s = 0; s < CONFIG.gyps; s++) {
+  const [p, n] = dome(rr(CPMIN + .04, .98), rr(0, TAU)), k0 = rr(0, .45);
+  const b = p.clone().addScaledVector(n, -.06), top = p.clone().addScaledVector(n, rr(.16, .26)).add(V(rr(-.05, .05), 0, rr(-.05, .05)));
+  gypsBase.push(b); line(GL, b, top, k0, k0 + .15);
+  for (let j = 0, nb = 4 + Math.floor(rnd() * 3); j < nb; j++) {
+    const m = b.clone().lerp(top, rr(.45, 1)), e = top.clone().add(V(rr(-.15, .15), rr(-.04, .1), rr(-.15, .15)));
+    line(GL, m, e, k0 + .15, k0 + .3); NODES.p.push(m.x, m.y, m.z);
+    for (let f = 0, nf = 6 + Math.floor(rnd() * 5); f < nf; f++) {
+      const fp = e.clone().add(V(rr(-.05, .05), rr(-.03, .05), rr(-.05, .05)));
+      line(GL, e, fp, k0 + .3, k0 + .4); GP.p.push(fp.x, fp.y, fp.z); GP.k.push(k0 + .38 + rr(0, .12));
+    }
+  }
+}
+
+// ---------- stems: centerline traces, tubes, glowing edge lines (all merged)
+const SEED = V(0, .12, 0), TIE = 1.2;
+const stems = [...heads.map(h => h.pos.clone().addScaledVector(h.n, -.04)), ...gypsBase].map(e => {
+  const a = Math.atan2(e.z, e.x);
+  return new THREE.CatmullRomCurve3([V(Math.cos(a + 2.2) * .16, .12, Math.sin(a + 2.2) * .16), V(Math.cos(a) * .07, TIE, Math.sin(a) * .07),
+    V(e.x * .55, TIE + (e.y - TIE) * .5, e.z * .55), e], false, 'centripetal');
+});
+const SC = mk(), ST = mk(), SE = mk();
+stems.forEach(cv => {
+  const st = rnd() * .3, kf = b => st + b * .7, fr = cv.computeFrenetFrames(20, false);
+  const tf = (a, b, o) => { const j = Math.round(b * 20); cv.getPointAt(b, o).addScaledVector(fr.normals[j], Math.cos(a * TAU) * .017).addScaledVector(fr.binormals[j], Math.sin(a * TAU) * .017); };
+  poly(SC, 24, (b, o) => cv.getPointAt(b, o), kf);
+  surf(ST, 5, 20, tf, (a, b) => kf(b), CONFIG.colors.stem);
+  for (const a of [0, .34, .67]) poly(SE, 20, (b, o) => tf(a, b, o), kf);
+  const e = cv.getPointAt(1); NODES.p.push(e.x, e.y, e.z);
+});
+
+// ---------- leaves (lobed, inside the future wrap)
+const LF = mk(), LO = mk();
+heads.map((h, i) => i).sort((a, b) => heads[b].fk - heads[a].fk).slice(0, CONFIG.leaves).forEach((si, li) => {
+  const cv = stems[si], Q = V(), yT = rr(1.3, 1.6); let b = 0;
+  while (b < 1 && cv.getPointAt(b, Q).y < yT) b += .02;
+  const O = V(Q.x, 0, Q.z).normalize().applyAxisAngle(UP, rr(-.5, .5));
+  const A = O.clone().add(V(0, rr(.8, 1.1), 0)).normalize(), N = UP.clone().addScaledVector(A, -A.y).normalize(), S = V().crossVectors(A, N);
+  const L = rr(.55, .72), W = rr(.17, .22), k0 = li / CONFIG.leaves * .4;
+  const hw = s => W * Math.pow(Math.sin(Math.PI * s), .7) * (.6 + .4 * Math.sin(Math.PI * 3.5 * s) ** 2);
+  const fn = (a, s, o) => { const v = a * 2 - 1, w = hw(s); o.copy(Q).addScaledVector(A, s * L).addScaledVector(S, v * w).addScaledVector(N, .35 * w * v * v - .18 * L * s * s); };
+  surf(LF, 4, 20, fn, (a, s) => k0 + s * .55, col(CONFIG.colors.leaf, rr(.85, 1.15)), Q);
+  for (const a of [0, 1, .5]) poly(LO, 20, (s, o) => fn(a, s, o), s => k0 + s * .55);
+  NODES.p.push(Q.x, Q.y, Q.z);
+});
+NODES.p.push(0, TIE, 0);
+for (let i = 0; i < NODES.p.length; i += 3) NODES.k.push(clamp(NODES.p[i + 1] / 3.2) * .85 + rr(0, .1));
+
+// ---------- florets: instanced ray petals, discs, buds
+const petalGeo = (() => {
+  const g = new THREE.PlaneGeometry(1, 1, 6, 2), p = g.attributes.position, c = [];
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) + .5, v = p.getY(i) * 2, w = .5 * (.55 + .45 * x) * Math.sqrt(Math.max(0, 1 - x ** 6));
+    p.setXYZ(i, x, .35 * v * v * w + .12 * x * x, v * w);
+    const s = .68 + .32 * x; c.push(s, s, s);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+  g.computeVertexNormals();
+  return g;
+})();
+const zeroO = g => g.setAttribute('aO', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3));
+const PM = [], PC = [], PK = [], CL = mk(), CE = mk();
+const qa = new THREE.Quaternion(), qt = new THREE.Quaternion(), m4 = new THREE.Matrix4(), sc = V(), tmp = V(), tmp2 = V(), cc = new THREE.Color();
+heads.forEach(h => {
+  const R = ROWS[h.kind], base = new THREE.Color(h.kind === 'white' ? CONFIG.colors.white : CONFIG.colors.lilac);
+  if (h.kind !== 'white') base.lerp(new THREE.Color(CONFIG.colors.lilacDeep), rnd());
+  R.rows.forEach(([n, lf, tilt], ri) => {
+    for (let j = 0; j < n; j++) {
+      const L = h.r * lf * rr(.9, 1.08);
+      const q = h.q.clone().multiply(qa.setFromAxisAngle(UP, (j + ri * .5) / n * TAU + rr(-.07, .07))).multiply(qt.setFromAxisAngle(ZA, tilt + rr(-.1, .1)));
+      m4.compose(V(R.r0, 0, 0).applyQuaternion(q).add(h.pos), q, sc.set(L, L * R.sy, R.wid));
+      cc.copy(base).offsetHSL(rr(-.01, .01), 0, rr(-.04, .04) - (h.kind === 'pompon' ? ri * .025 : 0));
+      const k = h.fk * .7 + ri * .05 + rr(0, .05);
+      PM.push(m4.clone()); PC.push(cc.clone()); PK.push(k);
+      for (const x of [.5, .92]) { tmp.set(x, .1, 0).applyMatrix4(m4); CL.p.push(tmp.x, tmp.y, tmp.z); CL.k.push(k); CL.c.push(cc.r, cc.g, cc.b); }
+    }
+  });
+  // reproductive organs: disc florets on a phyllotactic spiral (pompons: a small cluster)
+  const d = R.disc, ck = h.fk * .8 + rr(0, .12);
+  for (let j = 0, nn = d ? 13 : 5; j < nn; j++) {
+    const rad = (d || h.r * .12) * .85 * Math.sqrt((j + .5) / nn), a = j * 2.39996;
+    tmp.set(rad * Math.cos(a), d ? d * .4 : h.r * .3, rad * Math.sin(a)).applyQuaternion(h.q).add(h.pos);
+    CE.p.push(tmp.x, tmp.y, tmp.z); CE.k.push(ck);
+  }
+});
+const instK = (g, ks) => g.setAttribute('aK', new THREE.InstancedBufferAttribute(new Float32Array(ks), 1));
+zeroO(petalGeo); instK(petalGeo, PK);
+function instanced(g, mat, mats, cols) {
+  const m = new THREE.InstancedMesh(g, mat, mats.length);
+  mats.forEach((x, i) => { m.setMatrixAt(i, x); if (cols) m.setColorAt(i, cols[i]); });
+  return m;
+}
+const petalSolid = add(instanced(petalGeo, lit(solid({ vertexColors: true, roughness: .6 }), true, '#ffe6ff', .5), PM, PC));
+const petalWire = add(instanced(petalGeo, wireMat('#f4ecff', 1.1), PM, PC), 2);
+
+const discGeo = new THREE.SphereGeometry(1, 14, 5, 0, TAU, 0, Math.PI / 2).scale(1, .4, 1);
+{ const p = discGeo.attributes.position, c = [], g = new THREE.Color(); for (let i = 0; i < p.count; i++) { g.setRGB(.55, .8, .32).lerp(new THREE.Color(1, 1, 1), 1 - Math.pow(p.getY(i) / .4, 3)); c.push(g.r, g.g, g.b); } discGeo.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); }
+const dh = heads.filter(h => ROWS[h.kind].disc);
+zeroO(discGeo); instK(discGeo, dh.map(h => h.fk * .7 + rr(0, .1)));
+const discs = add(instanced(discGeo, lit(solid({ vertexColors: true, roughness: .9 }), true), dh.map(h => { const r = ROWS[h.kind].disc; return new THREE.Matrix4().compose(h.pos.clone().addScaledVector(h.n, .005), h.q, V(r, r, r)); }),
+  dh.map(h => new THREE.Color(h.kind === 'white' ? CONFIG.colors.disc : CONFIG.colors.discLilac))));
+
+const budGeo = new THREE.LatheGeometry([[0, 0], [.55, .25], [.7, .6], [.55, 1], [.25, 1.35], [0, 1.55]].map(([x, y]) => new THREE.Vector2(x, y)), 8);
+zeroO(budGeo); instK(budGeo, heads.map(h => h.fk * .8 + rr(0, .1)));
+const buds = add(instanced(budGeo, wireMat('#b8ffc8', 1.2), heads.map(h => new THREE.Matrix4().compose(h.pos, h.q, V().setScalar(h.r * .42)))), 2);
+
+// ---------- wrap: cone body, handle, three zigzag collar layers, border lines, satin bow, sheer ribbons
+const WP = mk(), WB = mk(), SH = mk(), kW = y => clamp((y - .2) / 2.9) * .62;
+surf(WP, 32, 8, (a, b, o) => { const r = .25 + .78 * Math.pow(b, .8); o.set(r * Math.cos(a * TAU), TIE + .78 * b, r * Math.sin(a * TAU)); }, (a, b) => kW(TIE + .78 * b), CONFIG.colors.wrapLilac);
+surf(WP, 32, 4, (a, b, o) => { const r = .25 + .12 * b; o.set(r * Math.cos(a * TAU), TIE - .95 * b, r * Math.sin(a * TAU)); }, (a, b) => kW(TIE - .95 * b), CONFIG.colors.wrapGray);
+[{ K: 16, off: 0, r0: 1, y0: 1.95, r1: 1.95, y1: 2.95, c: CONFIG.colors.wrapGray },
+ { K: 16, off: .5, r0: .95, y0: 2, r1: 1.78, y1: 2.9, c: CONFIG.colors.wrapLilac, border: true },
+ { K: 16, off: .25, r0: .9, y0: 2.05, r1: 1.6, y1: 2.8, c: CONFIG.colors.wrapLight }].forEach(L => {
+  for (let i = 0; i < L.K; i++) {
+    const tc = (i + L.off + rr(-.1, .1)) / L.K * TAU, hw = 1.5 * Math.PI / L.K, k0 = rr(0, .04);
+    const at = (th, b, o) => { const r = L.r0 + (L.r1 - L.r0) * b + .06 * Math.sin(Math.PI * b); return o.set(r * Math.cos(th), L.y0 + (L.y1 - L.y0) * b, r * Math.sin(th)); };
+    const ky = b => kW(L.y0 + (L.y1 - L.y0) * b) + k0;
+    surf(WP, 4, 8, (a, b, o) => at(tc + (a * 2 - 1) * hw * Math.pow(1 - b, .9), b, o), (a, b) => ky(b), L.c);
+    if (L.border) for (const sg of [-1, 1]) poly(WB, 8, (b, o) => { b *= .8; at(tc + sg * Math.max(0, hw * Math.pow(1 - b, .9) - .07), b, o); }, b => ky(b * .8));
+  }
+});
+function strip(A, pts, wid, wdir, kf, c, n = 24) {
+  const cv = new THREE.CatmullRomCurve3(pts), T = V(), W = V();
+  surf(A, 1, n, (a, b, o) => { cv.getPointAt(b, o); cv.getTangentAt(b, T); wdir(o, T, W); o.addScaledVector(W.normalize(), (a - .5) * wid); }, (a, b) => kf(b), c);
+}
+surf(WP, 32, 1, (a, b, o) => o.set(.255 * Math.cos(a * TAU), TIE - .05 + .1 * b, .255 * Math.sin(a * TAU)), a => .72 + a * .08, CONFIG.colors.ribbon);
+const F = V(0, TIE, .27), inPlane = (o, T, W) => W.crossVectors(T, ZA);
+for (const s of [1, -1]) {
+  const P = arr => arr.map(([x, y, z]) => V(s * x, y, z).add(F));
+  strip(WP, P([[0, 0, 0], [.1, .08, .04], [.24, .09, .03], [.3, 0, 0], [.22, -.07, .03], [.09, -.04, .05], [0, 0, .01]]), .07, inPlane, b => .8 + b * .15, CONFIG.colors.ribbon, 32);
+  strip(WP, P([[0, 0, .01], [.04, -.12, .04], [.1, -.3, .03], [.13, -.5, .06]]), .075, inPlane, b => .82 + b * .18, CONFIG.colors.ribbon);
+}
+strip(WP, [V(-.05, 0, 0).add(F), V(0, 0, .03).add(F), V(.05, 0, 0).add(F)], .08, (o, T, W) => W.set(0, 1, 0), () => .8, CONFIG.colors.ribbon, 4);
+for (let i = 0; i < 7; i++) {
+  const ph = (i / 6 - .5) * 2.4 + rr(-.1, .1), out = V(Math.sin(ph), 0, Math.cos(ph)), side = V().crossVectors(UP, out), len = rr(.7, 1);
+  strip(SH, [0, .25, .5, .75, 1].map(s => out.clone().multiplyScalar(.28 + .12 * s).add(V(0, TIE - len * s, 0)).addScaledVector(side, Math.sin(s * 5 + i) * .05)),
+    .045, (o, T, W) => W.crossVectors(T, out), b => .76 + b * .24, CONFIG.colors.sheer);
+}
+
+// ---------- scene objects
+const LS = THREE.LineSegments, PT = THREE.Points;
+const stemTrace = add(new LS(geo(SC), glow(CONFIG.colors.edge, 2)), 3);
+const stemTube = add(new THREE.Mesh(geo(ST), lit(solid({ color: CONFIG.colors.stem, emissive: CONFIG.colors.stem, emissiveIntensity: .35 }), false, CONFIG.colors.edge, 2)));
+const stemEdge = add(new LS(geo(SE), glow(CONFIG.colors.edge, 2.2)), 3);
+const nodes = add(new PT(geo(NODES), glow('#e8ffe8', 3, { points: true, size: .09 })), 4);
+const leafG = geo(LF);
+const leafSolid = add(new THREE.Mesh(leafG, lit(solid({ vertexColors: true, emissive: CONFIG.colors.leaf, emissiveIntensity: .25 }), false, CONFIG.colors.edge, 1.5)));
+const leafWire = add(new THREE.Mesh(leafG, wireMat(CONFIG.colors.edge, 1.4)), 2);
+const leafLine = add(new LS(geo(LO), glow(CONFIG.colors.edge, 2)), 3);
+const cloud = add(new PT(geo(CL), glow('#ffffff', 1.2, { points: true, size: .025, vcol: true })), 4);
+const centers = add(new PT(geo(CE), glow('#fff2a0', 2.6, { points: true, size: .045 })), 4);
+const gypsLine = add(new LS(geo(GL), glow(CONFIG.colors.gypsStem, .8)), 3);
+const gypsDots = add(new PT(geo(GP), glow(CONFIG.colors.gyps, 1.05, { points: true, size: .034 })), 4);
+const wrapG = geo(WP);
+const wrapSolid = add(new THREE.Mesh(wrapG, lit(solid({ vertexColors: true, roughness: .85, emissive: '#b9aec6', emissiveIntensity: .35 }), false, '#f0e4ff', 1.5)));
+const wrapWire = add(new THREE.Mesh(wrapG, lit(new THREE.MeshBasicMaterial({ wireframe: true, color: col('#e6d8ff', .9), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))), 2);
+const border = add(new LS(geo(WB), lit(new THREE.LineBasicMaterial({ color: CONFIG.colors.wrapBorder }))), 1);
+const sheer = add(new THREE.Mesh(geo(SH), lit(new THREE.MeshStandardMaterial({ color: CONFIG.colors.sheer, transparent: true, opacity: .6, side: THREE.DoubleSide, depthWrite: false, roughness: .5 }), false, '#e6d8ff', 1)), 5);
+
+// ambient particles: converge on the seed in stage 1, then drift
+const PN = 260, pp = new Float32Array(PN * 3), pg = new THREE.BufferGeometry();
+pg.setAttribute('position', new THREE.BufferAttribute(pp, 3));
+pg.setAttribute('aK', new THREE.BufferAttribute(new Float32Array(PN), 1));
+const pdat = [...Array(PN)].map(() => ({ s: V(rr(-1, 1), rr(-1, 1), rr(-1, 1)).normalize().multiplyScalar(rr(1.5, 3.6)).add(V(0, 1.8, 0)),
+  t: SEED.clone().add(V(rr(-.06, .06), rr(-.06, .06), rr(-.06, .06))), x: rr(-2.4, 2.4), z: rr(-2.4, 2.4), y: rr(0, 4.2), v: rr(.04, .14), ph: rr(0, TAU) }));
+const particles = add(new PT(pg, glow('#ffffff', 1.3, { points: true, size: .035 })), 6);
+particles.frustumCulled = false;
+const seedPt = add(new PT(geo({ p: [SEED.x, SEED.y, SEED.z], k: [0], c: [], o: [], i: [] }), glow('#d8ffe0', 3, { points: true, size: .45 })), 6);
+
+// ---------- timeline
+const STEP = CONFIG.duration / (14 + CONFIG.overlap), LEN = STEP * CONFIG.overlap;
+const P = (t, i) => eio(clamp((t - (i - 1) * STEP) / LEN)); // stage i (1..15) progress, eased
+function set(o, p, op = 1) {
+  const u = o.material.uniforms || o.material.userData.u;
+  u.uP.value = p; u.uOp.value = op; o.visible = p > 0 && op > .002;
+}
+function update(t) {
+  const p = i => P(t, i), e1 = p(1), e2 = eio(sub(t, STEP * 1.3, STEP * 4.5));
+  pdat.forEach((d, i) => {
+    tmp2.set(d.x + .15 * Math.sin(t * .3 + d.ph), (d.y + d.v * t) % 4.2, d.z + .15 * Math.cos(t * .27 + d.ph));
+    tmp.copy(d.s).lerp(d.t, e1).lerp(tmp2, e2).toArray(pp, i * 3);
+  });
+  pg.attributes.position.needsUpdate = true;
+  set(particles, 1, .85 * sub(t, 0, STEP * .8) * (1 - .4 * p(15)));
+  set(seedPt, 1, e1 * (1 - p(3)));
+  set(stemTrace, p(2), (1 - .7 * p(4)) * (1 - p(14)));
+  set(stemTube, p(3), 1 - p(15));   // al compilar, los tallos quedan ocultos dentro del ramo (como en la foto)
+  set(stemEdge, p(3), (1 - .5 * p(12)) * (1 - p(14)));
+  set(nodes, p(4), 1 - p(10));
+  set(leafLine, p(5), 1 - .6 * p(8));
+  set(leafWire, p(6), .7 * (1 - .8 * p(8)));
+  set(leafSolid, p(7), 1 - p(15));
+  set(buds, p(8), .8 * (1 - p(12)));
+  set(petalWire, p(9), .5 * (1 - .65 * p(12)) * (1 - p(15)));
+  set(centers, p(10), 1 - .75 * p(13));
+  set(cloud, p(11), 1 - p(13));
+  set(gypsLine, p(11)); set(gypsDots, p(11));
+  set(petalSolid, p(12)); petalSolid.material.userData.u.uPig.value = p(13);
+  set(discs, p(13));
+  const w = p(14);
+  set(wrapWire, sub(w, 0, .65), .55 * (1 - p(15)));
+  for (const o of [wrapSolid, border, sheer]) set(o, sub(w, .3, 1));
+  root.rotation.set(pitch + Math.sin(t * .37) * .01, yaw, Math.sin(t * .5) * .012);
+  hud(t);
+}
+
+// ---------- HUD
+document.getElementById('nm').textContent = CONFIG.name;
+document.getElementById('sb').textContent = CONFIG.sub;
+const labs = [...document.querySelectorAll('.lab')], pb = document.getElementById('pb');
+let cur = -1, flip = 0;
+function hud(t) {
+  const i = Math.min(14, Math.max(0, Math.floor(t / STEP)));
+  if (i !== cur) {
+    cur = i; flip ^= 1;
+    labs[flip].children[0].textContent = `STAGE ${String(i + 1).padStart(2, '0')} — ${CONFIG.stages[i][0]}`;
+    labs[flip].children[1].textContent = CONFIG.stages[i][1];
+    labs[flip].classList.add('on'); labs[flip ^ 1].classList.remove('on');
+  }
+  pb.style.width = (clamp(t / CONFIG.duration) * 100).toFixed(2) + '%';
+}
+
+// ---------- resize / loop
+const LOOK = V(0, 1.75, 0);
+function resize() {
+  const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, 2);
+  renderer.setPixelRatio(pr); renderer.setSize(w, h);
+  composer.setPixelRatio(pr); composer.setSize(w, h);
+  bloom.setSize(w * pr / 2, h * pr / 2);
+  SCALE.value = h * pr / 2;
+  camera.aspect = w / h;
+  const tn = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), d = Math.max(3.6 / .7 / tn, 4.1 / .94 / (tn * camera.aspect)), el = .5;
+  camera.position.set(0, LOOK.y + Math.sin(el) * d, Math.cos(el) * d); camera.lookAt(LOOK);
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+const qs = new URLSearchParams(location.search).get('t'); // ?t=SECONDS freezes the timeline there
+let frozen = qs === null ? null : parseFloat(qs), t0 = performance.now();
+let yaw = 0, pitch = 0, vel = 0, drag = null, last = performance.now();   // arrastrar para girar (+ inercia)
+const again = document.getElementById('again'), cv = renderer.domElement;
+again.onclick = () => { frozen = null; t0 = performance.now(); again.classList.remove('on'); };
+cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; vel = 0; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = { x: e.clientX, y: e.clientY };
+  yaw += dx * .01; vel = dx * .01; pitch = Math.max(-.3, Math.min(.3, pitch + dy * .005));
+});
+const up = () => { drag = null; };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+renderer.setAnimationLoop(now => {
+  const dt = Math.min((now - last) / 1000, .1), t = frozen ?? (now - t0) / 1000; last = now;
+  if (!drag && frozen === null) { yaw += vel + dt * TAU / 40; vel *= .94; }
+  update(t); again.classList.toggle('on', t > 15 * STEP);
+  composer.render();
+});
+</script>
+</body>
+</html>
